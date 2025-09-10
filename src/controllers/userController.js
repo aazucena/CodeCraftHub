@@ -1,4 +1,4 @@
-const UserService = require('../services/userService');
+const UserService = require('../services/userServices');
 const jwt = require('jsonwebtoken');
 const config = require('../config');
 const { validateUserRegistration, validateUserLogin } = require('../validators/userValidator');
