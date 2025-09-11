@@ -1,20 +1,37 @@
-const mongoose = require('mongoose');
+require('dotenv').config();
+const http = require('http');
 const app = require('./app');
-const config = require('./config');
+const connectDB = require('./config/db');
+const logger = require('./utils/logger');
 
-// Connect to MongoDB
-mongoose.connect(config.mongoURI, {
-  useNewUrlParser: true,
-  useUnifiedTopology: true,
-})
-  .then(() => {
-    console.log('Connected to MongoDB');
-    // Start server
-    app.listen(config.port, () => {
-      console.log(`User Management Service running on port ${config.port}`);
-    });
-  })
-  .catch((err) => {
-    console.error('MongoDB connection error:', err);
-    process.exit(1);
+const PORT = process.env.PORT || 3000;
+
+// Connect to MongoDB with error handling
+connectDB();
+
+const server = http.createServer(app);
+
+// Start server
+server.listen(PORT, () => {
+  logger.info(`User Management Service running on port ${PORT}`);
+});
+
+// Graceful shutdown on SIGINT
+process.on('SIGINT', () => {
+  logger.info('SIGINT received, shutting down gracefully');
+  server.close(() => {
+    logger.info('HTTP server closed');
+    process.exit(0);
   });
+});
+
+// Log unhandled promise rejections
+process.on('unhandledRejection', (reason, promise) => {
+  logger.error(`Unhandled Rejection at: ${promise}, reason: ${reason}`);
+});
+
+// Log uncaught exceptions and exit
+process.on('uncaughtException', err => {
+  logger.error('Uncaught Exception:', err);
+  process.exit(1);
+});
