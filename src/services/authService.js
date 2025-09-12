@@ -1,101 +1,52 @@
-const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
 const User = require('../models/User');
-const { jwtSecret, jwtExpiresIn } = require('../config/auth');
-const logger = require('../config/logger');
+const APIError = require('../utils/APIError');
+const { signToken } = require('../utils/security');
 
-/**
- * Generate JWT token for authenticated user
- * @param {Object} user - User mongoose document
- * @returns {String} JWT token
- */
-function generateToken(user) {
-  const payload = {
-    sub: user._id.toString(),
-    roles: user.roles,
-  };
-  return jwt.sign(payload, jwtSecret, { expiresIn: jwtExpiresIn });
-}
-
-/**
- * Register new user
- * @param {Object} userData - Contains email and password
- * @returns {Object} Created user
- */
-async function registerUser(userData) {
-  const existingUser = await User.findOne({ email: userData.email });
+exports.registerUser = async (userData) => {
+  const existingUser = await User.findOne({ email: userData.email.toLowerCase() });
   if (existingUser) {
-    throw new Error('Email already in use');
+    throw new APIError('User with this email already exists', 400);
   }
 
-  // Create user with passwordHash field set to plain password temporarily
-  const user = new User({
-    email: userData.email,
-    passwordHash: userData.password, // Will be hashed in pre-save hook
-    roles: userData.roles || ['learner'],
-    profile: userData.profile || {},
-  });
+  const user = await User.create(userData);
+  const token = signToken(user._id);
 
-  await user.save();
-  return user;
-}
-
-/**
- * Authenticate user with email and password
- * @param {String} email
- * @param {String} password
- * @returns {Object} User and JWT token
- */
-async function authenticateUser(email, password) {
-  const user = await User.findOne({ email });
-  if (!user) {
-    throw new Error('Invalid email or password');
-  }
-  const isMatch = await user.comparePassword(password);
-  if (!isMatch) {
-    throw new Error('Invalid email or password');
-  }
-  const token = generateToken(user);
   return { user, token };
-}
+};
 
-/**
- * Generate password reset token and expiry
- * @param {User} user
- * @returns {String} reset token
- */
-async function generatePasswordResetToken(user) {
-  const resetToken = crypto.randomBytes(32).toString('hex');
-  user.passwordResetToken = crypto.createHash('sha256').update(resetToken).digest('hex');
-  user.passwordResetExpires = Date.now() + 3600000; // 1 hour
-  await user.save();
-  return resetToken;
-}
-
-/**
- * Reset password using token
- * @param {String} token - plain reset token
- * @param {String} newPassword
- */
-async function resetPassword(token, newPassword) {
-  const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
-  const user = await User.findOne({
-    passwordResetToken: hashedToken,
-    passwordResetExpires: { $gt: Date.now() },
-  });
-  if (!user) {
-    throw new Error('Invalid or expired password reset token');
+exports.loginUser = async (email, password) => {
+  const user = await User.findOne({ email: email.toLowerCase() }).select('+password +isActive');
+  
+  if (!user || !user.isActive) {
+    throw new APIError('Invalid email or password', 401);
   }
-  user.passwordHash = newPassword; // Will be hashed in pre-save hook
-  user.passwordResetToken = undefined;
-  user.passwordResetExpires = undefined;
-  await user.save();
-}
 
-module.exports = {
-  registerUser,
-  authenticateUser,
-  generateToken,
-  generatePasswordResetToken,
-  resetPassword,
+  const isPasswordCorrect = await user.correctPassword(password, user.password);
+  if (!isPasswordCorrect) {
+    throw new APIError('Invalid email or password', 401);
+  }
+
+  user.lastLogin = Date.now();
+  await user.save({ validateBeforeSave: false });
+
+  const token = signToken(user._id);
+  return { user, token };
+};
+
+exports.changePassword = async (userId, currentPassword, newPassword) => {
+  const user = await User.findById(userId).select('+password');
+  
+  if (!user) {
+    throw new APIError('User not found', 404);
+  }
+
+  const isCurrentPasswordCorrect = await user.correctPassword(currentPassword, user.password);
+  if (!isCurrentPasswordCorrect) {
+    throw new APIError('Current password is incorrect', 401);
+  }
+
+  user.password = newPassword;
+  await user.save();
+
+  return user;
 };

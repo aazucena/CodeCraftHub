@@ -1,24 +1,12 @@
-# Use official Node.js LTS image
 FROM node:18-alpine
 
-# Set working directory
-WORKDIR /usr/src/app
+WORKDIR /app
 
-# Copy package.json and package-lock.json
 COPY package*.json ./
+RUN npm ci --only=production
 
-# Install dependencies
-RUN npm install --production
+COPY . .
 
-# Copy source code
-COPY ./src ./src
+EXPOSE 8001
 
-# Copy other necessary files
-COPY .env ./
-COPY README.md ./
-
-# Expose port
-EXPOSE 3000
-
-# Start the server
-CMD ["node", "src/server.js"]
+CMD ["npm", "start"]

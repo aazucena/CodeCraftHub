@@ -1,31 +1,31 @@
 const express = require('express');
-const userController = require('../controllers/userController');
-const authMiddleware = require('../middlewares/authMiddleware');
-const validateRequest = require('../middlewares/validateRequest');
-const { body } = require('express-validator');
+const { protect, restrictTo } = require('../middleware/auth');
+const { validate } = require('../middleware/validation');
+const { validateUpdate } = require('../validators/userValidator');
+const {
+  getMe,
+  updateMe,
+  deleteMe,
+  getAllUsers,
+  getUser,
+  updateUser,
+  deleteUser
+} = require('../controllers/userController');
 
 const router = express.Router();
 
-// Protect all routes
-router.use(authMiddleware.verifyToken);
+router.use(protect);
 
-// GET /users/me
-router.get('/me', userController.getProfile);
+router.get('/me', getMe);
+router.patch('/me', validate(validateUpdate), updateMe);
+router.delete('/me', deleteMe);
 
-// PUT /users/me
-const updateProfileValidation = [
-  body('firstName').optional().isString().trim(),
-  body('lastName').optional().isString().trim(),
-  body('bio').optional().isString(),
-  body('avatarUrl').optional().isURL().withMessage('avatarUrl must be a valid URL'),
-];
-router.put('/me', updateProfileValidation, validateRequest, userController.updateProfile);
+// Admin only routes
+router.use(restrictTo('admin'));
 
-// PUT /users/:id/roles - admin only
-const updateRolesValidation = [
-  body('roles').isArray().withMessage('Roles must be an array'),
-  body('roles.*').isIn(['learner', 'instructor', 'admin']).withMessage('Invalid role'),
-];
-router.put('/:id/roles', authMiddleware.requireRole('admin'), updateRolesValidation, validateRequest, userController.updateRoles);
+router.get('/', getAllUsers);
+router.get('/:id', getUser);
+router.patch('/:id', validate(validateUpdate), updateUser);
+router.delete('/:id', deleteUser);
 
 module.exports = router;

@@ -1,35 +1,74 @@
 const express = require('express');
 const helmet = require('helmet');
+const mongoSanitize = require('express-mongo-sanitize');
+const xss = require('xss-clean');
+const hpp = require('hpp');
 const cors = require('cors');
-const morgan = require('morgan');
-const authRoutes = require('./routes/authRoutes');
+const compression = require('compression');
+const { apiLimiter } = require('./middleware/rateLimit');
+
 const userRoutes = require('./routes/userRoutes');
-const errorHandler = require('./middlewares/errorHandler');
-const logger = require('./utils/logger');
+const authRoutes = require('./routes/authRoutes');
+const APIError = require('./utils/APIError');
+const { StatusCodes } = require('http-status-codes');
 
 const app = express();
 
-// Middleware setup
-app.use(helmet()); // Security headers
-app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
-app.use(express.json());
+// Security middleware
+app.use(helmet());
+app.use(mongoSanitize());
+app.use(xss());
+app.use(hpp({ whitelist: ['skills'] }));
 
-// HTTP request logging using morgan, redirected to winston logger
-app.use(morgan('combined', {
-  stream: {
-    write: message => logger.info(message.trim()),
-  },
+// Compression middleware
+app.use(compression());
+
+// CORS configuration
+app.use(cors({
+  origin: process.env.NODE_ENV === 'production' 
+    ? ['https://your-frontend-domain.com'] 
+    : ['http://localhost:3000'],
+  credentials: true
 }));
 
+// Body parsing middleware
+app.use(express.json({ limit: '10kb' }));
+app.use(express.urlencoded({ extended: true, limit: '10kb' }));
+
+// Rate limiting
+app.use('/api', apiLimiter);
+
 // Routes
-app.use('/auth', authRoutes);
-app.use('/users', userRoutes);
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/users', userRoutes);
 
 // Health check endpoint
-app.get('/health', (req, res) => res.json({ status: 'ok' }));
+app.get('/health', (req, res) => {
+  res.status(StatusCodes.OK).json({
+    status: 'success',
+    message: 'User Management Service is running'
+  });
+});
 
-// Centralized error handling middleware
-app.use(errorHandler);
+// Handle undefined routes
+app.all('*', (req, res, next) => {
+  next(new APIError(`Can't find ${req.originalUrl} on this server!`, StatusCodes.NOT_FOUND));
+});
+
+// Global error handling middleware
+app.use((err, req, res, next) => {
+  err.statusCode = err.statusCode || StatusCodes.INTERNAL_SERVER_ERROR;
+  err.status = err.status || 'error';
+
+  if (process.env.NODE_ENV === 'development') {
+    console.error('Error 💥:', err);
+  }
+
+  res.status(err.statusCode).json({
+    status: err.status,
+    message: err.message,
+    ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
+  });
+});
 
 module.exports = app;
-

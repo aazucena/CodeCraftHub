@@ -1,33 +1,29 @@
 const express = require('express');
-const authController = require('../controllers/authController');
-const validateRequest = require('../middlewares/validateRequest');
-const { body } = require('express-validator');
+const { validate } = require('../middleware/validation');
+const { authLimiter } = require('../middleware/rateLimit');
+const {
+  validateRegistration,
+  validateLogin,
+  validatePasswordUpdate
+} = require('../validators/userValidator');
+const {
+  register,
+  login,
+  updatePassword,
+  logout
+} = require('../controllers/authController');
+const { protect } = require('../middleware/auth');
 
 const router = express.Router();
 
-// Validation rules
-const registerValidation = [
-  body('email').isEmail().withMessage('Valid email required'),
-  body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
-];
+router.use('/login', authLimiter);
 
-const loginValidation = [
-  body('email').isEmail().withMessage('Valid email required'),
-  body('password').exists().withMessage('Password is required'),
-];
+router.post('/register', validate(validateRegistration), register);
+router.post('/login', validate(validateLogin), login);
+router.post('/logout', logout);
 
-const forgotPasswordValidation = [
-  body('email').isEmail().withMessage('Valid email required'),
-];
+router.use(protect);
 
-const resetPasswordValidation = [
-  body('token').exists().withMessage('Reset token is required'),
-  body('newPassword').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
-];
-
-router.post('/register', registerValidation, validateRequest, authController.register);
-router.post('/login', loginValidation, validateRequest, authController.login);
-router.post('/forgot-password', forgotPasswordValidation, validateRequest, authController.forgotPassword);
-router.post('/reset-password', resetPasswordValidation, validateRequest, authController.resetPassword);
+router.patch('/updatepassword', validate(validatePasswordUpdate), updatePassword);
 
 module.exports = router;
