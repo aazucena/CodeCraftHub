@@ -14,6 +14,11 @@ const { StatusCodes } = require('http-status-codes');
 
 const app = express();
 
+// Trust proxy (important for rate limiting behind reverse proxies)
+// Use 1 to trust first proxy, or true to trust all proxies (be careful with this)
+// Use 'loopback' to trust loopback addresses (localhost, 127.0.0.1, ::1)
+app.set('trust proxy', process.env.NODE_ENV === 'production' ? 1 : 'loopback');
+
 // Security middleware
 app.use(helmet());
 app.use(mongoSanitize());
